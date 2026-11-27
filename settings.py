@@ -29,3 +29,10 @@ PLAYER_FRIC = -0.1
 
 # mob settings
 MOB_HIT_RECT = pg.Rect(0,0, TILESIZE-5, TILESIZE-5)
+
+# key/door settings
+# a key of a certain color opens the door of the same color
+KEY_COLORS = {"blue": BLUE, "red": RED, "yellow": YELLOW, "green": GREEN}
+# chars used in the map
+KEY_TILES = {"b": "blue", "r": "red", "y": "yellow", "g": "green"}
+DOOR_TILES = {"B": "blue", "R": "red", "Y": "yellow", "G": "green"}

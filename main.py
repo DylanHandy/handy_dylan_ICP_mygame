@@ -105,6 +105,8 @@ class Game:
         self.all_mobs = pg.sprite.Group()
         self.all_collectibles = pg.sprite.Group()
         self.all_particles = pg.sprite.Group()
+        self.all_items = pg.sprite.Group()
+        self.all_doors = pg.sprite.Group()
         self.grid = Node.create_grid()
 
         # goes through all the rows and their tiles of self.map
@@ -123,6 +125,14 @@ class Game:
                 if tile == "C":
                     # creates a collectible wherever the tile is "C"
                     Collectible(self, col, row)
+                # lowercase letters = keys
+                if tile in KEY_TILES:
+                    Key(self, col, row, KEY_TILES[tile])
+                # uppercase letters = doors
+                if tile in DOOR_TILES:
+                    Door(self, col, row, DOOR_TILES[tile])
+                    # the pathfinding grid tracks a door as a wall
+                    self.grid[row][col].is_wall = True
         # does the same thing as above but for "P" the player
         # separate from the previous loops because the player shouldn't
         # be able to be "underneath" any walls or mobs
@@ -147,6 +157,9 @@ class Game:
     # input
     def events(self):
         for event in pg.event.get():
+            # E picks up a nearby item (KEYDOWN so that one press = one pickup)
+            if event.type == pg.KEYDOWN and event.key == pg.K_e:
+                self.player.pick_up()
             if event.type == pg.QUIT:
                 # try and except allows to write specifc messages
                 # for specifc errors (error handling)
@@ -199,6 +212,8 @@ class Game:
         self.draw_text(f"Coins: {self.player.collectibles}", 24, WHITE, WIDTH/2, HEIGHT/3)
         self.draw_text(f"Score: {self.score}", 24, WHITE, WIDTH/2, HEIGHT/2.5)
         self.draw_text(f"High Score: {self.high_score}", 24, WHITE, WIDTH/2, HEIGHT/10)
+        # draws the inventory slot in top left corner
+        self.player.inventory.draw(self.screen)
         pg.display.flip()
 
 if __name__ == "__main__":

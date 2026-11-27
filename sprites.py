@@ -3,7 +3,7 @@ from settings import *
 from pygame.sprite import Sprite
 from utils import *
 
-from random import randint
+from random import randint, shuffle
 from collections import deque
 import sys
 
@@ -68,13 +68,13 @@ class Player(Sprite):
         # colors the rectangle with the designated color WHITE
         # self.image.fill(WHITE)
         self.rect = self.image.get_rect()
-        self.hit_rect = PLAYER_HIT_RECT
+        self.hit_rect = PLAYER_HIT_RECT.copy()
         # establishes velocity as a vector
         self.vel = vec(0,0)
         # establishes acceleration as a vector
         self.acc = vec(0,0)
         # establishes position as a vector with x and y
-        self.pos = vec(x*TILESIZE,y*TILESIZE)
+        self.pos = vec((x+0.5)*TILESIZE,(y+0.5)*TILESIZE)
         # self.vx, self.vy = 0,0
         # self.x = x*TILESIZE
         # self.y = y*TILESIZE
@@ -85,6 +85,8 @@ class Player(Sprite):
         # print(self.rect.y)
         self.collectibles = 0
         self.jumping = False
+        # inventory with one slot
+        self.inventory = Inventory(game)
         self.col = x
         self.row = y
     # creating player controls by key presses
@@ -144,6 +146,30 @@ class Player(Sprite):
         #     self.vy *= 0.7071
         # print(keys[pg.K_LEFT])
     
+    def pick_up(self):
+        # picks up the closest item within reach when E is pressed
+        reach = self.hit_rect.inflate(TILESIZE, TILESIZE)
+        nearby = [item for item in self.game.all_items if reach.colliderect(item.rect)]
+        if nearby:
+            closest = min(nearby, key=lambda item: (vec(item.rect.center) - self.pos).length())
+            # if the slot is full, the old item gets dropped where the new one was
+            self.inventory.add(closest)
+            self.game.pickup_snd.play()
+
+    def check_doors(self):
+        held = self.inventory.item
+        if not held:
+            return
+        # slightly larger than hit_Rect b/c walls/doors push the player
+        # back so they only touch edges and don't overlap
+        reach = self.hit_rect.inflate(4, 4)
+        for door in self.game.all_doors:
+            if door.color_name == held.color_name and reach.colliderect(door.rect):
+                door.unlock()
+                # the key is used up
+                self.inventory.clear()
+                break
+
     def jump(self):
         # jump only if standing on a platform
         self.rect.y += 2
@@ -209,7 +235,7 @@ class Player(Sprite):
             for i in range(10):
                 # creates ten particles where the hit was detected
                 # (spot of the coin)
-                Particle(self.game, hits[0].pos.x, hits[0].pos.y)
+                Particle(self.game, hits[0].rect.centerx, hits[0].rect.centery)
             self.collectibles += 1
             self.game.score += 1
             # plays the pickup_snd audio
@@ -220,6 +246,7 @@ class Player(Sprite):
         self.hit_rect.centery = self.pos.y
         collide_with_walls(self, self.game.all_walls, "y")
         self.rect.center = self.hit_rect.center
+        self.check_doors()
         if collide_with_walls(self, self.game.all_walls, 'y'):
             self.jumping = False
 
@@ -359,6 +386,108 @@ class Collectible(Sprite):
         self.rect.x = self.pos.x
         self.rect.y = self.pos.y
 
+class Item(Sprite):
+    # parent class for all items (things picked up and held in inventory)
+    def __init__(self, game, x, y, color_name):
+        self.groups = game.all_sprites, game.all_items
+        Sprite.__init__(self, self.groups)
+        self.game = game
+        self.color_name = color_name
+        self.color = KEY_COLORS[color_name]
+        # top left corner of the tile (like walls and collectibles)
+        self.pos = vec(x*TILESIZE, y*TILESIZE)
+        self.image = self.make_image()
+        self.rect = self.image.get_rect()
+        self.rect.topleft = self.pos
+
+    def make_image(self):
+        # children override this so that they can draw themselves
+        image = pg.Surface((TILESIZE, TILESIZE))
+        image.fill(self.color)
+        return image
+
+    def drop(self, pos):
+        # puts the item back at pos
+        # vec(pos) makes a copy so that the item doesn't share a vector
+        # with the key that replaced it
+        self.pos = vec(pos)
+        self.rect.topleft = self.pos
+        # adds back the item so that it can be drawn and picked up again
+        self.add(self.game.all_sprites, self.game.all_items)
+
+class Key(Item):
+    def make_image(self):
+        image = pg.Surface((TILESIZE, TILESIZE), pg.SRCALPHA)
+        # black outline drawn first (so key shows up on any bg)
+        pg.draw.circle(image, BLACK, (9, 16), 8)
+        pg.draw.rect(image, BLACK, (13, 13, 18, 6))
+        pg.draw.rect(image, BLACK, (21, 17, 5, 9))
+        pg.draw.circle(image, self.color, (9,16), 6)
+        pg.draw.rect(image, self.color, (14, 14, 16, 4))
+        pg.draw.rect(image, self.color, (22, 17, 3, 7))
+        # keyhole
+        pg.draw.circle(image, BLACK, (9,16), 2)
+        return image
+
+class Door(Sprite):
+    def __init__(self, game, x, y, color_name):
+        # doors are also in all_walls so they block player/mobs until unlocked
+        self.groups = game.all_sprites, game.all_walls, game.all_doors
+        Sprite.__init__(self, self.groups)
+        self.game = game
+        self.color_name = color_name
+        self.color = KEY_COLORS[color_name]
+        self.col = x
+        self.row = y
+        self.image = pg.Surface((TILESIZE, TILESIZE))
+        self.image.fill(self.color)
+        pg.draw.rect(self.image, BLACK, self.image.get_rect(), 3)
+        # keyhole
+        pg.draw.circle(self.image, BLACK, (TILESIZE//2, TILESIZE//2 - 3), 4)
+        pg.draw.rect(self.image, BLACK, (TILESIZE//2 - 2, TILESIZE//2, 5, 8))
+        self.rect = self.image.get_rect()
+        self.rect.x = x*TILESIZE
+        self.rect.y = y*TILESIZE
+
+    def unlock(self):
+        # lets mob's pathfinding grid know the tile is walkable now
+        self.game.grid[self.row][self.col].is_wall = False
+        # removes the door from every group so it disappears and stops
+        # blocking movement
+        self.kill()
+
+class Inventory:
+    # holds a single item at a time
+    def __init__(self, game):
+        self.game = game
+        self.item = None
+
+    def is_empty(self):
+        return self.item is None
+
+    def add(self, new_item):
+        # the old item (if any) is dropped where the new item originally was
+        drop_pos = vec(new_item.pos)
+        if self.item:
+            self.item.drop(drop_pos)
+        # removes the new item so it disappears, but it still exists
+        # and is stored in the slot
+        new_item.kill()
+        self.item = new_item
+
+    def clear(self):
+        self.item = None
+
+    def draw(self, surface):
+        # label above the slot and the box for the slot
+        self.game.draw_text("Item", 18, WHITE, 36, 4)
+        slot = pg.Rect(10, 28, TILESIZE + 12, TILESIZE + 12)
+        pg.draw.rect(surface, BLACKISH, slot)
+        pg.draw.rect(surface, WHITE, slot, 2)
+        # draws the held item inside the slot with a 6px margin on each side
+        if self.item:
+            surface.blit(self.item.image, (slot.x + 6, slot.y + 6))
+        
 class Node(Sprite):
     def __init__(self, row, col):
         self.row = row
@@ -399,10 +528,13 @@ class Node(Sprite):
         pg.draw.rect(surface, GRAY, rect, 1)
 
     # gets the node's neighbors in the orthogonal directions
-    def get_neighbors(self, grid):
+    def get_neighbors(self, grid, directions=None):
         neighbors = []
         # orthogonal directions
-        directions = [(-1,0), (1,0), (0,-1), (0,1)]
+        # shuffle so BFS doesn't always prioritize one direction as opposed to another
+        if directions is None:
+            directions = [(-1,0), (1,0), (0,-1), (0,1)]
+            shuffle(directions)
         # selects directions to find neighbors
         for dr, dc in directions:
             # adds the current node's position to the directions to get
@@ -527,11 +659,11 @@ class Mob(Sprite):
         self.image = self.spritesheet.get_image(0,0,TILESIZE,TILESIZE)
         self.rect = self.image.get_rect()
         self.speed = 150
-        self.hit_rect = MOB_HIT_RECT
+        self.hit_rect = MOB_HIT_RECT.copy()
         # establishes velocity as a vector with no magnitude or direction
         self.vel = vec(0,0)
         # establishes position as a vector with x and y
-        self.pos = vec(x*TILESIZE,y*TILESIZE)
+        self.pos = vec((x+0.5)*TILESIZE,(y+0.5)*TILESIZE)
         self.target_pos = vec(self.pos)
         self.col = x
         self.row = y
@@ -579,7 +711,7 @@ class Mob(Sprite):
                 self.row = next_node.row
                 self.col = next_node.col
                 # set the target for the mob to glide toward
-                self.target_pos = vec(self.col*TILESIZE, self.row*TILESIZE)
+                self.target_pos = vec((self.col+0.5)*TILESIZE, (self.row+0.5)*TILESIZE)
 
     def get_bfs_path(self, grid, start_node, end_node):
         for row in grid:
@@ -587,6 +719,25 @@ class Mob(Sprite):
                 node.visited = False
                 node.parent = None
                 node.in_queue = False
+        # prioritize the axis where the mob is farther from the player
+        # listing the directions in a certain order makes the mob prioritize
+        # one of them 
+        dr = abs(end_node.row - start_node.row)
+        dc = abs(end_node.col - start_node.col)
+        vertical = [(-1,0), (1,0)]
+        horizontal = [(0,-1), (0,1)]
+        # shuffling inside each axis removes any x/y axis bias
+        shuffle(vertical)
+        shuffle(horizontal)
+        if dc > dr:
+            directions = horizontal + vertical
+        elif dr > dc:
+            directions = vertical + horizontal
+        else:
+            # equal distance on both axes
+            directions = [vertical, horizontal]
+            shuffle(directions)
+            directions = directions[0] + directions[1]
         queue = deque([start_node])
         start_node.in_queue = True
         while queue:
@@ -602,7 +753,7 @@ class Mob(Sprite):
                 # reverses path so it goes from start to player
                 return path[::-1]
             # checking neighbors
-            for neighbor in current.get_neighbors(grid):
+            for neighbor in current.get_neighbors(grid, directions):
                 if not neighbor.in_queue and not neighbor.visited:
                     neighbor.in_queue = True
                     neighbor.parent = current
@@ -651,11 +802,11 @@ class Mob(Sprite):
         #     self.col = int(round(self.pos.x / TILESIZE))
         #     self.row = int(round(self.pos.y / TILESIZE))
         if self.pos.x != old_pos.x or self.pos.y != old_pos.y:
-            self.col = int(round(self.pos.x / TILESIZE))
-            self.row = int(round(self.pos.y / TILESIZE))
+            self.col = int((self.pos.x / TILESIZE))
+            self.row = int((self.pos.y / TILESIZE))
             if self.pos != self.target_pos:
                 self.target_pos = vec(self.pos)
         else:
             if self.pos == self.target_pos:
-                self.col = int(round(self.pos.x / TILESIZE))
-                self.row = int(round(self.pos.y / TILESIZE))
+                self.col = int((self.pos.x / TILESIZE))
+                self.row = int((self.pos.y / TILESIZE))
