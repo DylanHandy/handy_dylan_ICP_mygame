@@ -7,6 +7,7 @@ from os import path
 from sprites import *
 from settings import *
 from utils import *
+from world import *
 
 """
 Why are we making game a class?
@@ -67,7 +68,22 @@ class Game:
         self.high_score = 0
         self.score = 0
 
-    def load_data(self, map):
+    def set_room(self, room):
+        # points the game's grops and grid at the room
+        # so the rest of the code always refers to the room
+        # that is on screen, while the other rooms stay loaded in the world
+        self.room = room
+        self.all_sprites = room.all_sprites
+        self.all_walls = room.all_walls
+        self.all_mobs = room.all_mobs
+        self.all_collectibles = room.all_collectibles
+        self.all_particles = room.all_particles
+        self.all_items = room.all_items
+        self.all_doors = room.all_doors
+        self.all_zones = room.all_zones
+        self.grid = room.grid
+
+    def load_data(self):
         self.game_dir = path.dirname(__file__)
         self.game_save_file = path.join(self.game_dir, "highscore.txt")
         # image directory
@@ -77,7 +93,6 @@ class Game:
         self.snd_dir = path.join(self.game_dir, "audio")
         self.pickup_snd = pg.mixer.Sound(path.join(self.snd_dir, "odd_coin.mp3"))
         self.jump_sound = pg.mixer.Sound(path.join(self.snd_dir, 'Jump33.wav'))
-        self.map = Map(path.join(self.game_dir, map))
         try:
             # "x" creates a file but won't override an existing file
             with open(self.game_save_file, "x", encoding="utf-8") as file:
@@ -98,49 +113,11 @@ class Game:
                 print("high score not read")
             
     def new(self):
-        self.load_data("level1.txt")
-        # print(self.map.data)
-        self.all_sprites = pg.sprite.Group()
-        self.all_walls = pg.sprite.Group()
-        self.all_mobs = pg.sprite.Group()
-        self.all_collectibles = pg.sprite.Group()
-        self.all_particles = pg.sprite.Group()
-        self.all_items = pg.sprite.Group()
-        self.all_doors = pg.sprite.Group()
-        self.grid = Node.create_grid()
-
-        # goes through all the rows and their tiles of self.map
-        for row, tiles in enumerate(self.map.data):
-            # goes through all the columns and their tiles of self.map
-            for col, tile in enumerate(tiles):
-                # detects if the tile in the selected column and row is "1"
-                if tile == "1":
-                    # creates a wall wherever the tile is "1"
-                    Wall(self, col, row)
-                    self.grid[row][col].is_wall = True
-                # detects if the tile in the selected column and row is "M"
-                if tile == "M":
-                    # creates a mob wherever the tile is "M"
-                    Mob(self, col, row)
-                if tile == "C":
-                    # creates a collectible wherever the tile is "C"
-                    Collectible(self, col, row)
-                # lowercase letters = keys
-                if tile in KEY_TILES:
-                    Key(self, col, row, KEY_TILES[tile])
-                # uppercase letters = doors
-                if tile in DOOR_TILES:
-                    Door(self, col, row, DOOR_TILES[tile])
-                    # the pathfinding grid tracks a door as a wall
-                    self.grid[row][col].is_wall = True
-        # does the same thing as above but for "P" the player
-        # separate from the previous loops because the player shouldn't
-        # be able to be "underneath" any walls or mobs
-        for row, tiles in enumerate(self.map.data):
-            for col, tile in enumerate(tiles):
-                if tile == "P":
-                    self.player = Player(self, col, row)
-        
+        self.load_data()
+        # builds every room in ROOMS, creates the player in the
+        # start room, and links rooms together thru loading zones
+        self.world = World(self)
+        # plays the bg music theme
         pg.mixer.music.load(path.join(self.snd_dir, "dungeon_theme.mp3"))
         pg.mixer.music.play(loops=-1)
 
@@ -198,8 +175,15 @@ class Game:
 
     # process
     def update(self):
-        # updates the sprites
-        self.all_sprites.update()
+        # updates everything in the room on screen
+        current = self.room
+        current.all_sprites.update()
+        # the mob in another room keeps chasing the player by
+        # walking onto a loading zone and following
+        # only mobs are updated since the rest of the rooms can't be seen
+        for room in self.world.rooms.values():
+            if room is not current:
+                room.all_mobs.update()
 
     # output (drawing everything)
     def draw(self):
@@ -212,6 +196,7 @@ class Game:
         self.draw_text(f"Coins: {self.player.collectibles}", 24, WHITE, WIDTH/2, HEIGHT/3)
         self.draw_text(f"Score: {self.score}", 24, WHITE, WIDTH/2, HEIGHT/2.5)
         self.draw_text(f"High Score: {self.high_score}", 24, WHITE, WIDTH/2, HEIGHT/10)
+        self.draw_text(f"Room: {self.room.name}", 24, WHITE, WIDTH/2, HEIGHT/6)
         # draws the inventory slot in top left corner
         self.player.inventory.draw(self.screen)
         pg.display.flip()

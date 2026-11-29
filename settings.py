@@ -19,6 +19,7 @@ BLUE = (52, 152, 219)
 BLACKISH = (30, 30, 30)
 ORANGE = (230, 126, 34)
 GRAY = (200, 200, 200)
+PURPLE = (155, 89, 182)
 
 # player settings
 PLAYER_SPEED = 1
@@ -36,3 +37,29 @@ KEY_COLORS = {"blue": BLUE, "red": RED, "yellow": YELLOW, "green": GREEN}
 # chars used in the map
 KEY_TILES = {"b": "blue", "r": "red", "y": "yellow", "g": "green"}
 DOOR_TILES = {"B": "blue", "R": "red", "Y": "yellow", "G": "green"}
+
+# rooms (maps) and loading zones
+# room name: map file - every map has to be COLS x ROWS tiles
+# the size of the screen
+ROOMS = {
+    "level1": "level1.txt",
+    "level2": "level2.txt",
+    "level3": "level3.txt",
+    "level4": "level4.txt"
+} 
+# the room the player starts in
+START_ROOM = "level1"
+# a loading zone is a digit in a map file (usually on the border)
+# digits only need to be unique within one map
+ZONE_CHARS = "23456789"
+ZONE_COLOR = PURPLE
+# each pair links two zones and the link works in both directions
+# ((room, zone digit), (room, zone digit))
+# rooms don't have to be linked directly - you can go from
+# one room to another by passing through other rooms 
+# with linked loading zones first
+ZONE_LINKS = [
+    (("level1", "2"), ("level2", "2")),
+    (("level1", "3"), ("level3", "3")),
+    (("level2", "4"), ("level4", "4")),
+]

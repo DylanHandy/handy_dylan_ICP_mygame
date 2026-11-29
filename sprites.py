@@ -87,6 +87,8 @@ class Player(Sprite):
         self.jumping = False
         # inventory with one slot
         self.inventory = Inventory(game)
+        # the room the player is currently in
+        self.room = game.room
         self.col = x
         self.row = y
     # creating player controls by key presses
@@ -170,6 +172,17 @@ class Player(Sprite):
                 self.inventory.clear()
                 break
 
+    def check_zones(self):
+        # the tile that the player's center is on
+        col = int(self.pos.x // TILESIZE)
+        row = int(self.pos.y // TILESIZE)
+        # zones is a dictionary with (row, col) as the key
+        # quick lookup of whether a loading zone is on this tile
+        zone = self.room.zones.get((row,col))
+        if zone:
+            # takes the player to the linked zone
+            self.game.world.send_through(self, zone)
+    
     def jump(self):
         # jump only if standing on a platform
         self.rect.y += 2
@@ -249,8 +262,10 @@ class Player(Sprite):
         self.check_doors()
         if collide_with_walls(self, self.game.all_walls, 'y'):
             self.jumping = False
+        # last in update() because this can move player to another room
+        self.check_zones()
 
-           
+
 class Wall(Sprite):
     def __init__(self, game, x, y):
         self.groups = game.all_sprites, game.all_walls
@@ -437,6 +452,8 @@ class Door(Sprite):
         self.game = game
         self.color_name = color_name
         self.color = KEY_COLORS[color_name]
+        # the room the door is in (and its pathfinding grid)
+        self.room = game.room
         self.col = x
         self.row = y
         self.image = pg.Surface((TILESIZE, TILESIZE))
@@ -451,10 +468,41 @@ class Door(Sprite):
 
     def unlock(self):
         # lets mob's pathfinding grid know the tile is walkable now
-        self.game.grid[self.row][self.col].is_wall = False
+        self.room.grid[self.row][self.col].is_wall = False
         # removes the door from every group so it disappears and stops
         # blocking movement
         self.kill()
+
+class Zone(Sprite):
+    # stepping on a loading zone takes the player (or mob) to
+    # the linked zone in another room
+    def __init__(self, game, x, y, zone_id):
+        self.groups = game.all_sprites, game.all_zones
+        Sprite.__init__(self, self.groups)
+        self.game = game
+        # the room the zone is in (set_room points game.room
+        # at the room that is being built)
+        self.room = game.room
+        # the digit used for the zone in the map file
+        self.zone_id = zone_id
+        self.col = x
+        self.row = y
+        # the zone on the other end - the World fills this in
+        # once every room exists b/c the other room might not be built yet
+        self.dest = None
+        # (row,col) of the open tile next to the zone is where
+        # whoever comes through the linked zone shows up
+        # it's not the zone tile so that you don't instantly get sent back
+        self.arrival = None
+        self.image = pg.Surface((TILESIZE, TILESIZE))
+        self.image.fill(ZONE_COLOR)
+        pg.draw.rect(self.image, WHITE, self.image.get_rect(), 2)
+        # the digit is drawn on the zone so that you can tell zones apart
+        label = pg.font.Font(None, 22).render(zone_id, True, WHITE)
+        self.image.blit(label, label.get_rect(center=(TILESIZE//2, TILESIZE//2)))
+        self.rect = self.image.get_rect()
+        self.rect.x = x*TILESIZE
+        self.rect.y = y*TILESIZE
 
 class Inventory:
     # holds a single item at a time
@@ -649,6 +697,9 @@ class Mob(Sprite):
         self.groups = game.all_sprites, game.all_mobs
         Sprite.__init__(self, self.groups)
         self.game = game
+        # the room the mob is currently in, mobs can leave their room 
+        # thru loading zones, so each mob tracks its own room
+        self.room = game.room
         # creates a spritesheet using sprite_sheet.png
         self.spritesheet = Spritesheet(path.join(self.game.img_dir, "sprite_sheet.png"))
         # calls the load_images function through self
@@ -694,81 +745,68 @@ class Mob(Sprite):
             self.rect = self.image.get_rect()
             self.rect.bottom = bottom
 
-    # used autocomplete by creating a chase method using pos vectors
-    # and obj as a parameter
-    def update_position_towards_player(self, grid, player):
-        # only search for a new step if reached target pos
-        start_node = grid[self.row][self.col]
-        end_node = grid[player.row][player.col]
-        # detects if mob is already on player's tile
-        if start_node == end_node:
-            return
-        if self.pos == self.target_pos:
-            path = self.get_bfs_path(grid, start_node, end_node)
-            if path and len(path) > 1:
-                # path[0] is the start node, and path[1] is the next step
-                next_node = path[1]
-                self.row = next_node.row
-                self.col = next_node.col
-                # set the target for the mob to glide toward
-                self.target_pos = vec((self.col+0.5)*TILESIZE, (self.row+0.5)*TILESIZE)
-
-    def get_bfs_path(self, grid, start_node, end_node):
-        for row in grid:
-            for node in row:
-                node.visited = False
-                node.parent = None
-                node.in_queue = False
+    def get_directions(self, player):
+        # when the player is in another room, "the axis that is"
+        # farther away means nothing, so returning None makes the
+        # pathfinding shuffle all four directions
+        if player.room is not self.room:
+            return None
         # prioritize the axis where the mob is farther from the player
         # listing the directions in a certain order makes the mob prioritize
         # one of them 
-        dr = abs(end_node.row - start_node.row)
-        dc = abs(end_node.col - start_node.col)
+        dr = abs(player.row - self.row)
+        dc = abs(player.col - self.col)
         vertical = [(-1,0), (1,0)]
         horizontal = [(0,-1), (0,1)]
         # shuffling inside each axis removes any x/y axis bias
         shuffle(vertical)
         shuffle(horizontal)
         if dc > dr:
-            directions = horizontal + vertical
+            return horizontal + vertical
         elif dr > dc:
-            directions = vertical + horizontal
+            return vertical + horizontal
         else:
             # equal distance on both axes
             directions = [vertical, horizontal]
             shuffle(directions)
-            directions = directions[0] + directions[1]
-        queue = deque([start_node])
-        start_node.in_queue = True
-        while queue:
-            current = queue.popleft()
-            current.visited = True
-            # if reached the player, construct the path backwards
-            if current == end_node:
-                path = []
-                temp = current
-                while temp:
-                    path.append(temp)
-                    temp = temp.parent
-                # reverses path so it goes from start to player
-                return path[::-1]
-            # checking neighbors
-            for neighbor in current.get_neighbors(grid, directions):
-                if not neighbor.in_queue and not neighbor.visited:
-                    neighbor.in_queue = True
-                    neighbor.parent = current
-                    # adds the neighbor to the queue
-                    queue.append(neighbor)
-        # returns no path if the player is walled off
-        return None
-    
+            return directions[0] + directions[1]
+
+    # used autocomplete by creating a chase method using pos vectors
+    # and obj as a parameter
+    def update_position_towards_player(self, player):
+        world = self.game.world
+        # a tile needs the room name because the same row and col
+        # exist in every room
+        start = (self.room.name, self.row, self.col)
+        goal = (player.room.name, player.row, player.col)
+        # detects if mob is already on player's tile
+        if start == goal:
+            return
+        # only search for a new step if reached target pos
+        if self.pos == self.target_pos:
+            # the path can go thru loading zones into other rooms
+            path = world.find_path(start, goal, self.get_directions(player))
+            if path and len(path) > 1:
+                # path[0] is the start tile and path[1] is the next step
+                next_room, next_row, next_col = path[1]
+                if next_room != self.room.name:
+                    # the next step is on the other side of a
+                    # loading zone, so the mob goes thru it
+                    world.move_to_room(self, world.rooms[next_room], next_row, next_col)
+                else:
+                    self.row = next_row
+                    self.col = next_col
+                    # set the target for mob to glide toward
+                    # +0.5 so it glides to the center of the tile
+                    self.target_pos = vec((self.col+0.5)*TILESIZE, (self.row+0.5)*TILESIZE)
+
     def update(self):
         self.animate()
         # originally: got time and ticks and established delay
         # call the function to update row and col towards player
         # continuously check for the next step
-        if hasattr(self.game, 'grid') and hasattr(self.game, 'player'):
-            self.update_position_towards_player(self.game.grid, self.game.player)
+        if hasattr(self.game, 'world') and hasattr(self.game, 'player'):
+            self.update_position_towards_player(self.game.player)
         # # sync pixel position with updated grid row and col
         # self.pos.x = self.col * TILESIZE
         # self.pos.y = self.row * TILESIZE
@@ -790,10 +828,10 @@ class Mob(Sprite):
         self.rect.center = self.pos
         self.hit_rect.centerx = self.pos.x
         # stops mob when it collides with a wall in the x direction 
-        collide_with_walls(self, self.game.all_walls, "x")
+        collide_with_walls(self, self.room.all_walls, "x")
         self.hit_rect.centery = self.pos.y
         # stops mob when it collides with a wall in the y direction
-        collide_with_walls(self, self.game.all_walls, "y")
+        collide_with_walls(self, self.room.all_walls, "y")
         self.rect.center = self.hit_rect.center
         # if a wall blocks the mob's movement, resets target so
         # mob doesn't freeze
