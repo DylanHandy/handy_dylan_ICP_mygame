@@ -84,7 +84,7 @@ class Player(Sprite):
         # print(self.rect.x)
         # print(self.rect.y)
         self.collectibles = 0
-        self.jumping = False
+        # self.jumping = False
         # inventory with one slot
         self.inventory = Inventory(game)
         # the room the player is currently in
@@ -133,9 +133,9 @@ class Player(Sprite):
             self.acc.y = -PLAYER_SPEED
             # self.vy = -PLAYER_SPEED
         # if spacebar is pressed
-        if keys[pg.K_SPACE]:
-            # run jump function
-            self.jump()
+        # if keys[pg.K_SPACE]:
+        #     # run jump function
+        #     self.jump()
         # detects if the player is moving in both x and y directions (diagonally)
         # if self.vel.x != 0 and self.vel.y != vec(0,0):
         #     self.vel *= 0.7071
@@ -183,24 +183,31 @@ class Player(Sprite):
             # takes the player to the linked zone
             self.game.world.send_through(self, zone)
     
-    def jump(self):
-        # jump only if standing on a platform
-        self.rect.y += 2
-        # detects collision with blocks being jumped on
-        hits = pg.sprite.spritecollide(self, self.game.all_walls, False)
-        self.rect.y -= 2
-        if hits and not self.jumping:
-            # plays the jumping sound
-            self.game.jump_sound.play()
-            self.jumping = True
-            # falling down from jump
-            self.vel.y = -PLAYER_JUMP
+    # def jump(self):
+    #     # jump only if standing on a platform
+    #     self.rect.y += 2
+    #     # detects collision with blocks being jumped on
+    #     hits = pg.sprite.spritecollide(self, self.game.all_walls, False)
+    #     self.rect.y -= 2
+    #     if hits and not self.jumping:
+    #         # plays the jumping sound
+    #         self.game.jump_sound.play()
+    #         self.jumping = True
+    #         # falling down from jump
+    #         self.vel.y = -PLAYER_JUMP
     
-    def is_jumping(self):
-        if self.vel.y > 0:
-            hits = pg.sprite.spritecollide(self, self.game.all_walls, False)
-            if hits:
-                self.jumping = False
+    # def is_jumping(self):
+    #     if self.vel.y > 0:
+    #         hits = pg.sprite.spritecollide(self, self.game.all_walls, False)
+    #         if hits:
+    #             self.jumping = False
+
+    def mob_collide(self):
+        hits = pg.sprite.spritecollide(self, self.game.all_mobs, False)
+        if hits:
+            print("you lost all your lives")
+            pg.quit()
+            sys.exit()
 
     def animate(self):
         # use the time element to get now
@@ -228,10 +235,10 @@ class Player(Sprite):
                             ]
     
     def update(self):
-        self.acc = vec(0,1)
+        self.acc = vec(0,0)
         # calls the get_keys function
         self.animate()
-        self.is_jumping
+        # self.is_jumping()
         self.get_keys()
         self.col = int(self.pos.x // TILESIZE)
         self.row = int(self.pos.y // TILESIZE)
@@ -260,10 +267,11 @@ class Player(Sprite):
         collide_with_walls(self, self.game.all_walls, "y")
         self.rect.center = self.hit_rect.center
         self.check_doors()
-        if collide_with_walls(self, self.game.all_walls, 'y'):
-            self.jumping = False
+        # if collide_with_walls(self, self.game.all_walls, 'y'):
+        #     self.jumping = False
         # last in update() because this can move player to another room
         self.check_zones()
+        self.mob_collide()
 
 
 class Wall(Sprite):
