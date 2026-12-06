@@ -69,10 +69,9 @@ class Player(Sprite):
         # self.image.fill(WHITE)
         self.rect = self.image.get_rect()
         self.hit_rect = PLAYER_HIT_RECT.copy()
-        # establishes velocity as a vector
+        # establishes velocity as a vector (in pixels per second)
+        # set straight from keys every frame, so no acceleration
         self.vel = vec(0,0)
-        # establishes acceleration as a vector
-        self.acc = vec(0,0)
         # establishes position as a vector with x and y
         self.pos = vec((x+0.5)*TILESIZE,(y+0.5)*TILESIZE)
         # self.vx, self.vy = 0,0
@@ -87,51 +86,44 @@ class Player(Sprite):
         # self.jumping = False
         # inventory with one slot
         self.inventory = Inventory(game)
+        # lives system
+        self.lives = PLAYER_LIVES
+        # the time when the player can be hurt again
+        # 0 would hurt them immediately again and not give them a chance to recover
+        self.invincible_until = 0
         # the room the player is currently in
         self.room = game.room
         self.col = x
         self.row = y
     # creating player controls by key presses
     def get_keys(self):
-        # reset velocity to 0 again because init only runs once
-        # self.vel = vec(0,0)
-        # self.vx, self.vy = 0,0
         self.dir = "none"
         # listen for events; detects if the key is pressed
         keys = pg.key.get_pressed()
-        # change velocity based on which key is pressed
-        # move to the left at the player speed if left arrow or a is pressed
+        # the direction the player wants to move in: -1, 0, or 1 on each
+        # axis (pressing opposite keys at the same time cancels out to 0)
+        move = vec(0,0)
+        # move to the left if left arrow or a is pressed
         if keys[pg.K_LEFT] or keys[pg.K_a]:
-            # prints this so that we can detect whether the game registers the input or not
-            # print("trying to go left...")
             self.dir = "left"
-            # changes the velocity (x-axis) to be the player speed to the left (negative)
-            # self.vel.x = -PLAYER_SPEED
-            self.acc.x = -PLAYER_SPEED
-            # self.vx = -PLAYER_SPEED
-        # move to the right at the player speed if right arrow or d is pressed
+            move.x -= 1
+        # move to the right if right arrow or d is pressed
         if keys[pg.K_RIGHT] or keys[pg.K_d]:
-            # prints this so that we can detect whether the game registers the input or not
-            # print("trying to go right...")
-            # changes the velocity (x-axis) to be the player speed to the right (positive)
-            # self.vel.x = PLAYER_SPEED
-            self.acc.x = PLAYER_SPEED
-            # self.vx = PLAYER_SPEED
+            move.x += 1
+        # move down (positive y) if down arrow or s is pressed
         if keys[pg.K_DOWN] or keys[pg.K_s]:
-            # prints this so that we can detect whether the game registers the input or not
-            # print("trying to go down...")
-            # changes the velocity (y-axis) to be the player speed down (positive)
-            # self.vel.y = PLAYER_SPEED
-            self.acc.y = PLAYER_SPEED
-            # self.vy = PLAYER_SPEED
-        # move to the right at the player speed if right arrow or d is pressed
+            move.y += 1
+        # move up (negative y) if up arrow or w is presed
         if keys[pg.K_UP] or keys[pg.K_w]:
-            # prints this so that we can detect whether the game registers the input or not
-            # print("trying to go up...")
-            # changes the velocity (y-axis) to be the player speed up (negative)
-            # self.vel.y = -PLAYER_SPEED
-            self.acc.y = -PLAYER_SPEED
-            # self.vy = -PLAYER_SPEED
+            move.y -=1
+        # moving diagonally gives a vector of length ~1.41 instead of 1
+        # which would make diagonal movement faster -> normalize() makes the
+        # length 1 again 
+        if move.length() > 0:
+            move = move.normalize()
+        # sets the velocity straight from the input every frame: full speed
+        # while a key is held and stops right away when released
+        self.vel = move * PLAYER_SPEED
         # if spacebar is pressed
         # if keys[pg.K_SPACE]:
         #     # run jump function
@@ -203,11 +195,32 @@ class Player(Sprite):
     #             self.jumping = False
 
     def mob_collide(self):
+        now = pg.time.get_ticks()
+        # while invincible, touching a mob does nothing
+        # without this, the mob would still overlap with the player on the 
+        # next frame and take all the lives extremely quickly
+        if now < self.invincible_until:
+            return
         hits = pg.sprite.spritecollide(self, self.game.all_mobs, False)
         if hits:
-            print("you lost all your lives")
-            pg.quit()
-            sys.exit()
+            # one life is lost per hit, even if more than one mob is touching
+            self.lives -= 1
+            if self.lives <= 0:
+                print("you lost all your lives")
+                pg.quit()
+                sys.exit()
+            # starts the invincibility timer
+            self.invincible_until = now + PLAYER_INVINCIBLE_TIME
+
+    def flash(self):
+        # feedback for losing a life -> when invincible, player blinks
+        # by switching between see-through and solid
+        now = pg.time.get_ticks()
+        if now < self.invincible_until and (now // 100) % 2 == 0:
+            # 0 = invisible, 255 = solid
+            self.image.set_alpha(80)
+        else:
+            self.image.set_alpha(255)
 
     def animate(self):
         # use the time element to get now
@@ -235,18 +248,16 @@ class Player(Sprite):
                             ]
     
     def update(self):
-        self.acc = vec(0,0)
         # calls the get_keys function
         self.animate()
         # self.is_jumping()
         self.get_keys()
         self.col = int(self.pos.x // TILESIZE)
         self.row = int(self.pos.y // TILESIZE)
-        self.acc.x += self.vel.x * PLAYER_FRIC
-        self.acc.y += self.vel.y * PLAYER_FRIC
-        self.vel += self.acc
         self.rect.center = self.pos
-        self.pos += self.vel + 0.5 * self.acc
+        # distance = speed * time since last frame, usind dt makes the 
+        # speed the same at any frame rate
+        self.pos += self.vel * self.game.dt
         # hits detects if the player has made contact with a collectible
         hits = pg.sprite.spritecollide(self, self.game.all_collectibles, True, collide_hit_rect)
         # if the player has hit a collectible
@@ -272,6 +283,7 @@ class Player(Sprite):
         # last in update() because this can move player to another room
         self.check_zones()
         self.mob_collide()
+        self.flash()
 
 
 class Wall(Sprite):

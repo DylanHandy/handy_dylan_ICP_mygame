@@ -199,6 +199,8 @@ class Game:
         self.draw_text(f"Room: {self.room.name}", 24, WHITE, WIDTH/2, HEIGHT/6)
         # draws the inventory slot in top left corner
         self.player.inventory.draw(self.screen)
+        # shows how many lives are left in the top right corner
+        self.draw_text(f"Lives: {self.player.lives}", 24, WHITE, WIDTH - 70, 4)
         pg.display.flip()
 
 if __name__ == "__main__":

@@ -22,11 +22,15 @@ GRAY = (200, 200, 200)
 PURPLE = (155, 89, 182)
 
 # player settings
-PLAYER_SPEED = 1
+# how fast the player moves, in pixels per second
+PLAYER_SPEED = 250
 # TILESIZE - 5 so that if it grazes the edge, it doesn't take effect
 PLAYER_HIT_RECT = pg.Rect(0,0, TILESIZE-5, TILESIZE-5)
 PLAYER_JUMP = 50
-PLAYER_FRIC = -0.1
+# how many lives player starts with
+PLAYER_LIVES = 3
+# how long (in milliseconds) the player can't be hurt after losing a life
+PLAYER_INVINCIBLE_TIME = 2000
 
 # mob settings
 MOB_HIT_RECT = pg.Rect(0,0, TILESIZE-5, TILESIZE-5)
