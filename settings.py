@@ -20,6 +20,7 @@ BLACKISH = (30, 30, 30)
 ORANGE = (230, 126, 34)
 GRAY = (200, 200, 200)
 PURPLE = (155, 89, 182)
+TEAL = (26, 188, 156)
 
 # player settings
 # how fast the player moves, in pixels per second
@@ -67,3 +68,17 @@ ZONE_LINKS = [
     (("level1", "3"), ("level3", "3")),
     (("level2", "4"), ("level4", "4")),
 ]
+
+# tools and the exit
+# each tool is an item but it is never used up
+# tool name: color
+TOOL_COLORS = {"crowbar": GRAY, "bolt cutters": ORANGE, "wrench": TEAL}
+# chars used in the map file for the tools (lowercase = item)
+TOOL_TILES = {"c": "crowbar", "t": "bolt cutters", "w": "wrench"}
+# there can only be one exit, the character used in the map file
+# it blocks the way until all its properties are disabled
+EXIT_TILE = "X"
+# properties of the exit and the tool that disables each one
+# propety name: tool name -> the names have tob e boars, chain, or bolts
+# (those are the ones that have a drawing)
+EXIT_PROPERTIES = {"boards": "crowbar", "chain": "bolt cutters", "bolts": "wrench"}

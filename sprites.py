@@ -152,7 +152,8 @@ class Player(Sprite):
 
     def check_doors(self):
         held = self.inventory.item
-        if not held:
+        # only keys open doors (tools are items too, but they work on the exit)
+        if not isinstance(held, Key):
             return
         # slightly larger than hit_Rect b/c walls/doors push the player
         # back so they only touch edges and don't overlap
@@ -164,6 +165,23 @@ class Player(Sprite):
                 self.inventory.clear()
                 break
 
+    def check_exit(self):
+        exit_door = self.game.exit_door
+        # the exit is in one room, so this only matters in that room
+        if exit_door is None or exit_door.room is not self.room:
+            return
+        held = self.inventory.item
+        # same reach as the doors (a bit bigger than hit_rect because
+        # the exit pushes the player back like a wall so they only touch edges)
+        reach = self.hit_rect.inflate(4, 4)
+        # holding a tool next to the exit diables the property it works on
+        if isinstance(held, Tool) and reach.colliderect(exit_door.rect):
+            exit_door.use_tool(held.tool_name)
+        # once the exit is open walking into it (center of player inside exit)
+        # beats the level
+        if exit_door.is_open and exit_door.rect.collidepoint(self.pos.x, self.pos.y):
+            self.game.win()
+    
     def check_zones(self):
         # the tile that the player's center is on
         col = int(self.pos.x // TILESIZE)
@@ -278,6 +296,7 @@ class Player(Sprite):
         collide_with_walls(self, self.game.all_walls, "y")
         self.rect.center = self.hit_rect.center
         self.check_doors()
+        self.check_exit()
         # if collide_with_walls(self, self.game.all_walls, 'y'):
         #     self.jumping = False
         # last in update() because this can move player to another room
@@ -421,14 +440,55 @@ class Collectible(Sprite):
         self.rect.x = self.pos.x
         self.rect.y = self.pos.y
 
+# the tools are drawn with shapes
+# each shape is drawn twice, with black outline first and then colored
+# shape on top so the tools show up on any bg
+def make_tool_image(tool_name):
+    image = pg.Surface((TILESIZE, TILESIZE), pg.SRCALPHA)
+    color = TOOL_COLORS[tool_name]
+    if tool_name == "crowbar":
+        # a long bar with a hooked end
+        for c, width in ((BLACK, 8), (color, 4)):
+            pg.draw.line(image, c, (6, 27), (23, 10), width)
+            pg.draw.line(image, c, (23, 10), (28, 14), width)
+    elif tool_name == "bolt cutters":
+        # two jaws (top) and two handles (bottom) meeting at a pivot
+        for c, width in ((BLACK, 8), (color, 4)):
+            pg.draw.line(image, c, (16, 17), (8, 4), width)
+            pg.draw.line(image, c, (16, 17), (24, 4), width)
+            pg.draw.line(image, c, (16, 17), (7, 29), width)
+            pg.draw.line(image, c, (16, 17), (25, 29), width)
+    elif tool_name == "wrench":
+        # a round head with a notch in it and a handle
+        for c, width, radius in ((BLACK, 8, 9), (color, 4, 7)):
+            pg.draw.line(image, c, (6, 27), (18, 15), width)
+            pg.draw.circle(image, c, (22, 10), radius)
+        pg.draw.circle(image, BLACK, (26, 6), 3)
+    else:
+        # a tool without a drawing is a colored square
+        image.fill(color)
+    return image    
+
+# the exit's status panel drawns the same tool images over and over, so
+# they are only made once
+tool_images = {}
+def get_tool_image(tool_name):
+    if tool_name not in tool_images:
+        tool_images[tool_name] = make_tool_image(tool_name)
+    return tool_images[tool_name]
+
 class Item(Sprite):
     # parent class for all items (things picked up and held in inventory)
+    # the colors that the item names turn into
+    # children can use a diff dictionary
+    colors = KEY_COLORS
+
     def __init__(self, game, x, y, color_name):
         self.groups = game.all_sprites, game.all_items
         Sprite.__init__(self, self.groups)
         self.game = game
         self.color_name = color_name
-        self.color = KEY_COLORS[color_name]
+        self.color = self.colors[color_name]
         # top left corner of the tile (like walls and collectibles)
         self.pos = vec(x*TILESIZE, y*TILESIZE)
         self.image = self.make_image()
@@ -464,6 +524,19 @@ class Key(Item):
         pg.draw.circle(image, BLACK, (9,16), 2)
         return image
 
+class Tool(Item):
+    # tools are items, so they are picked up and swapped like keys
+    # unlike keys, a tool is never used up
+    colors = TOOL_COLORS
+
+    def __init__(self, game, x, y, tool_name):
+        # the item's "color name" is just the tool's name
+        Item.__init__(self, game, x, y, tool_name)
+        self.tool_name = tool_name
+
+    def make_image(self):
+        return make_tool_image(self.color_name)
+
 class Door(Sprite):
     def __init__(self, game, x, y, color_name):
         # doors are also in all_walls so they block player/mobs until unlocked
@@ -492,6 +565,123 @@ class Door(Sprite):
         # removes the door from every group so it disappears and stops
         # blocking movement
         self.kill()
+
+# what each property of the exit looks like, these are drawn on top
+# of the exit's door while the property is still active, so the exit gets
+# less covered up as the properties are disabled
+def draw_bolts(image):
+    # four rusty bolts, one in each corner
+    for x, y in ((6,6), (26,6), (6,26), (26, 26)):
+        pg.draw.circle(image, BLACK, (x,y), 5)
+        pg.draw.circle(image, (150, 90, 60), (x,y), 3)
+
+def draw_chain(image):
+    # a chain of links across the middle
+    for x in range(2, 30, 9):
+        link = pg.Rect(x, 12, 11, 8)
+        pg.draw.ellipse(image, BLACK, link)
+        pg.draw.ellipse(image, (190, 190, 190), link, 2)
+
+def draw_boards(image):
+    # two planks nailed across the door in an X
+    for c, width in ((BLACK, 8), ((205, 170, 125), 5)):
+        pg.draw.line(image, c, (2, 5), (30, 27), width)
+        pg.draw.line(image, c, (2, 27), (30, 5), width)
+
+PROPERTY_DRAWERS = {"bolts": draw_bolts, "chain": draw_chain, "boards": draw_boards}
+
+class Exit(Sprite):
+    # the way out of the level, it has properties (boards, a chain, bolts) and
+    # each one is diabled by touching the exit while holding the right tool
+    # when all of them are disabled the exit opens and walking into it wins
+    def __init__(self, game, x, y):
+        # also in all_walls so that it blocks the player/mobs until it's open
+        self.groups = game.all_sprites, game.all_walls, game.all_exits
+        Sprite.__init__(self, self.groups)
+        self.game = game
+        self.room = game.room
+        self.col = x
+        self.row = y
+        # property name: True once it has been disabled
+        self.properties = {name: False for name in EXIT_PROPERTIES}
+        for name, tool in EXIT_PROPERTIES.items():
+            if name not in PROPERTY_DRAWERS:
+                raise ValueError(f"EXIT_PROPERTIES has {name}, but the exit only know {list(PROPERTY_DRAWERS)}")
+            if tool not in TOOL_COLORS:
+                raise ValueError(f"EXIT_PROPERTIES needs the tool {tool}, which isn't in TOOL_COLORS")
+        self.is_open = False
+        self.image = self.make_image()
+        self.rect = self.image.get_rect()
+        self.rect.x = x*TILESIZE
+        self.rect.y = y*TILESIZE
+        # a see-through dark square, drawn over the tools in the status panel
+        # once their property is disabled
+        self.dim = pg.Surface((TILESIZE, TILESIZE), pg.SRCALPHA)
+        self.dim.fill((30, 30, 30, 170))
+
+    def make_image(self):
+        image = pg.Surface((TILESIZE, TILESIZE))
+        if self.is_open:
+            # open, so a bright green doorway
+            image.fill(GREEN)
+            pg.draw.rect(image, WHITE, image.get_rect(), 2)
+            label = pg.font.Font(None, 16).render("EXIT", True, WHITE)
+            image.blit(label, label.get_rect(center=(TILESIZE//2, TILESIZE//2)))
+            return image
+        # closed, a wooden door
+        image.fill((110, 70, 35))
+        pg.draw.rect(image, BLACK, image.get_rect(), 3)
+        pg.draw.line(image, (80, 50, 25), (TILESIZE//2, 4), (TILESIZE//2, TILESIZE-5), 2)
+        # draws the properties that are still active
+        for name, draw in PROPERTY_DRAWERS.items():
+            if name in self.properties and not self.properties[name]:
+                draw(image)
+        return image
+
+    def use_tool(self, tool_name):
+        changed = False
+        for name, required_tool in EXIT_PROPERTIES.items():
+            # disables the properties that the tool works on (if still active)
+            # the tool isn't used up, so inventory not affected
+            if required_tool == tool_name and not self.properties[name]:
+                self.properties[name] = True
+                changed = True
+        if changed:
+            self.game.pickup_snd.play()
+            if all(self.properties.values()):
+                self.is_open = True
+                # an open exit no longer blocks movement, but the pathfinding
+                # grid still treats as wall so mobs don't wander into it
+                self.remove(self.room.all_walls)
+            # redraws the exit so diabled properties are gone
+            self.image = self.make_image()
+
+    # a panel in the bottom left corner that always shows the properties
+    # of the exit and the tool that each one needs
+    def draw_status(self, surface):
+        slot = TILESIZE + 8
+        gap = 8
+        count = len(self.properties)
+        width = count*(slot + gap) + gap
+        panel = pg.Rect(WIDTH - width - 6, HEIGHT - 94, width, 88)
+        pg.draw.rect(surface, BLACKISH, panel)
+        pg.draw.rect(surface, WHITE, panel, 2)
+        self.game.draw_text("Exit locks", 18, WHITE, panel.centerx, panel.y + 4)
+        for i, (name, disabled) in enumerate(self.properties.items()):
+            box = pg.Rect(panel.x + gap + i*(slot + gap), panel.y + 28, slot, slot)
+            # each slot shows the tool that disables the property
+            image = get_tool_image(EXIT_PROPERTIES[name])
+            surface.blit(image, (box.x + 4, box.y + 4))
+            if disabled:
+                # dimmed with a green border and check mark = done
+                surface.blit(self.dim, (box.x + 4, box.y + 4))
+                pg.draw.rect(surface, GREEN, box, 2)
+                pg.draw.line(surface, GREEN, (box.x + 9, box.y + 21), (box.x + 17, box.y + 30), 4)
+                pg.draw.line(surface, GREEN, (box.x + 17, box.y + 30), (box.x + 32, box.y + 10), 4)
+            else:
+                pg.draw.rect(surface, GRAY, box, 2)
+            # the name of the property under its slot
+            self.game.draw_text(name, 14, WHITE, box.centerx, box.bottom + 2)
 
 class Zone(Sprite):
     # stepping on a loading zone takes the player (or mob) to

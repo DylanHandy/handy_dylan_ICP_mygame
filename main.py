@@ -81,6 +81,7 @@ class Game:
         self.all_items = room.all_items
         self.all_doors = room.all_doors
         self.all_zones = room.all_zones
+        self.all_exits = room.all_exits
         self.grid = room.grid
 
     def load_data(self):
@@ -120,6 +121,38 @@ class Game:
         # plays the bg music theme
         pg.mixer.music.load(path.join(self.snd_dir, "dungeon_theme.mp3"))
         pg.mixer.music.play(loops=-1)
+
+    def save_high_score(self):
+        # only change the high score if the new score has increased it
+        if self.score > self.high_score:
+            try:
+                with open(path.join(self.game_dir, self.game_save_file), "w") as file:
+                    file.write(str(self.score))
+            except TypeError:
+                print("incorrect type")
+
+    def win(self):
+        # called when the player walks into the exit after disabling
+        # all its properties -> beats the level
+        self.save_high_score()
+        # winning screen
+        self.screen.fill(BGCOLOR)
+        self.draw_text("You escaped!", 64, WHITE, WIDTH/2, HEIGHT/3)
+        self.draw_text(f"Score: {self.score}", 32, WHITE, WIDTH/2, HEIGHT/2)
+        self.draw_text(f"Lives left: {self.player.lives}", 32, WHITE, WIDTH/2, HEIGHT/2 + 50)
+        pg.display.flip()
+        # clears key presses from during the game so they don't skip the screen
+        pg.event.clear()
+        # stays up for 4 seconds or until a key is pressed or window is closed
+        end = pg.time.get_ticks()
+        while pg.time.get_ticks() < end:
+            self.clock.tick(FPS)
+            for event in pg.event.get():
+                if event.type == pg.QUIT or event.type == pg.KEYDOWN:
+                    end = 0
+        # stops both game loops so program ends
+        self.playing = False
+        self.running = False
 
     def run(self):
         self.playing = True
@@ -199,6 +232,8 @@ class Game:
         self.draw_text(f"Room: {self.room.name}", 24, WHITE, WIDTH/2, HEIGHT/6)
         # draws the inventory slot in top left corner
         self.player.inventory.draw(self.screen)
+        # the exit's properties and the tools they need
+        self.exit_door.draw_status(self.screen)
         # shows how many lives are left in the top right corner
         self.draw_text(f"Lives: {self.player.lives}", 24, WHITE, WIDTH - 70, 4)
         pg.display.flip()

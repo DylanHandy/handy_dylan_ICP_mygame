@@ -30,6 +30,7 @@ class Room:
         self.all_items = pg.sprite.Group()
         self.all_doors = pg.sprite.Group()
         self.all_zones = pg.sprite.Group()
+        self.all_exits = pg.sprite.Group()
         self.grid = Node.create_grid()
         # row, col for checking if a tile is a loading zone
         self.zones = {}
@@ -58,6 +59,16 @@ class Room:
                 if tile in DOOR_TILES:
                     Door(game, col, row, DOOR_TILES[tile])
                     # pathfinding grid tracks doors as walls
+                    self.grid[row][col].is_wall = True
+                # lowercase letters from TOOL_TILES = tools
+                if tile in TOOL_TILES:
+                    Tool(game, col, row, TOOL_TILES[tile])
+                # the exit (can only be one in any of the maps)
+                if tile == EXIT_TILE:
+                    if game.exit_door is not None:
+                        raise ValueError(f"there's more than one exit ({EXIT_TILE}), one of them is in {self.name}")
+                    game.exit_door = Exit(game, col, row)
+                    # the pathfinding grid tracks the exit as a wall
                     self.grid[row][col].is_wall = True
                 # digits = loading zones
                 if tile in ZONE_CHARS:
@@ -110,8 +121,13 @@ class World:
         if START_ROOM not in ROOMS:
             raise ValueError(f"START_ROOM {START_ROOM} isn't in ROOMS")
         self.rooms = {name: Room(game, name, filename) for name, filename in ROOMS.items()}
+        # the exit is created while the rooms are built
+        # clearing it first so that an exit from an earlier game isn't left over
+        game.exit_door = None
         for room in self.rooms.values():
             room.build()
+        if game.exit_door is None:
+            raise ValueError(f"noen of the maps have an exit ({EXIT_TILE})")
         self.link_zones()
         # shows the start room (build above leaves last room active)
         game.set_room(self.rooms[START_ROOM])
