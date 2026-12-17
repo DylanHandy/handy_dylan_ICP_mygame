@@ -1,5 +1,8 @@
 import pygame as pg
+from os import path
 from settings import *
+# only the names it needs (a star-import would overwrite settings.ROWS with the sheet's ROWS)
+from sprite_layout import CELL, SPRITE_POSITIONS
 from math import floor
 
 # establish Map class to import a map to display on the screen
@@ -19,15 +22,28 @@ class Map:
 # establishes Spritesheet class to import a sheet with all sprites in it
 class Spritesheet:
     def __init__(self, filename):
-        # loads an image (sprite) and converts it to a format pygame can use
-        self.spritesheet = pg.image.load(filename).convert()
+        if not path.exists(filename):
+            raise FileNotFoundError(f"{filename} is missing. run make_spritesheet.py to make it")
+        # loads an image (sprite) and converts it to a format pygame can use.
+        # convert_alpha() keeps the see-through parts of the sprites
+        self.spritesheet = pg.image.load(filename).convert_alpha()
+        # sprites that were already cut out of the sheet (name: image), so that
+        # every wall, coin, etc. shares one image instead of cutting its own
+        self.cache = {}
 
     def get_image(self, x, y, width, height):
-        image = pg.Surface((width, height))
+        image = pg.Surface((width, height), pg.SRCALPHA)
         image.blit(self.spritesheet, (0,0), (x, y, width, height))
-        new_image = pg.transform.scale(image, (width, height))
-        image = new_image
         return image
+
+    def get(self, name):
+        # gets a sprite by its name (see sprite_layout.py for the names)
+        if name not in self.cache:
+            if name not in SPRITE_POSITIONS:
+                raise KeyError(f"there's no sprite called {name} in sprite_layout.py")
+            col, row = SPRITE_POSITIONS[name]
+            self.cache[name] = self.get_image(col*CELL, row*CELL, CELL, CELL)
+        return self.cache[name]
 
 # establishes Cooldown class to count down time until an event
 class Timer:

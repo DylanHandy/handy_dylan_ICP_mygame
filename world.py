@@ -10,9 +10,11 @@ from utils import *
 # every room stays loaded so that collected coins and unlocked doors
 # stay the same way when returned to
 class Room:
-    def __init__(self, game, name, filename):
+    def __init__(self, game, name, filename, is_start):
         self.game = game
         self.name = name
+        # only the start room has the player in it
+        self.is_start = is_start
         self.map = Map(path.join(game.game_dir, filename))
         # ignores blank lines (e.g. at end of file)
         self.data = [line for line in self.map.data if line]
@@ -31,11 +33,14 @@ class Room:
         self.all_doors = pg.sprite.Group()
         self.all_zones = pg.sprite.Group()
         self.all_exits = pg.sprite.Group()
+        self.all_powerups = pg.sprite.Group()
         self.grid = Node.create_grid()
         # row, col for checking if a tile is a loading zone
         self.zones = {}
-        # zone digit for linking zones using ZONE_LINKS
+        # zone digit -> Zone, for linking zones using the level's links
         self.zones_by_id = {}
+         # the floor, drawn once (the sprites are drawn on top of it every frame)
+        self.background = None
 
     def build(self):
         game = self.game
@@ -48,8 +53,9 @@ class Room:
                 if tile == "1":
                     Wall(game, col, row)
                     self.grid[row][col].is_wall = True
-                if tile == "M":
-                    Mob(game, col, row)
+                # the types of mobs (M = walker, Z = sprinter, H = brute)
+                if tile in MOB_TILES:
+                    Mob(game, col, row, MOB_TILES[tile])
                 if tile == "C":
                     Collectible(game, col, row)
                 # lowercase letters = keys
@@ -63,6 +69,9 @@ class Room:
                 # lowercase letters from TOOL_TILES = tools
                 if tile in TOOL_TILES:
                     Tool(game, col, row, TOOL_TILES[tile])
+                # lowercase letters from POWERUP_TILES = power-ups
+                if tile in POWERUP_TILES:
+                    PowerUp(game, col, row, POWERUP_TILES[tile])
                 # the exit (can only be one in any of the maps)
                 if tile == EXIT_TILE:
                     if game.exit_door is not None:
@@ -79,7 +88,7 @@ class Room:
                     self.zones_by_id[tile] = zone
         # the player only spawns in the start room (a P in any other map is ignored)
         # separate loop so the player isn't underneath anything
-        if self.name == START_ROOM:
+        if self.is_start:            
             found = False
             for row, tiles in enumerate(self.data):
                 for col, tile in enumerate(tiles):
@@ -91,6 +100,12 @@ class Room:
         # after  walls exist, find where people arrive at each zone
         for zone in self.zones.values():
             zone.arrival = self.find_arrival(zone.row, zone.col)
+        # the floor - 2 floor pictures in a checkerboard
+        self.background = pg.Surface((WIDTH, HEIGHT))
+        floors = [game.sheet.get("floor_a"), game.sheet.get("floor_b")]
+        for row in range(ROWS):
+            for col in range(COLS):
+                self.background.blit(floors[(row + col) % 2], (col*TILESIZE, row*TILESIZE))
 
     def find_arrival(self, row, col):
         # the tile next to a zone that whoever comes out of, it stands on
@@ -113,16 +128,18 @@ class Room:
                     return (r,c)
         raise ValueError(f"zone at row {row}, col {col} in {self.name} has no open tile next to it")
 
-# the World holds every room and the links b/w them
-# it also does the pathfinding that works across rooms
+# the World holds every room of a level and the links between them, and does
+# the pathfinding that works across rooms
 class World:
-    def __init__(self, game):
+    def __init__(self, game, level):
         self.game = game
-        if START_ROOM not in ROOMS:
-            raise ValueError(f"START_ROOM {START_ROOM} isn't in ROOMS")
-        self.rooms = {name: Room(game, name, filename) for name, filename in ROOMS.items()}
+        self.level = level
+        if level["start_room"] not in level["rooms"]:
+            raise ValueError(f"the start room {level['start_room']} isn't in the level's rooms")
+        self.rooms = {name: Room(game, name, filename, name == level["start_room"])
+                      for name, filename in level["rooms"].items()}
         # the exit is created while the rooms are built
-        # clearing it first so that an exit from an earlier game isn't left over
+        # clearing it first so that an exit from an earlier level isn't left over
         game.exit_door = None
         for room in self.rooms.values():
             room.build()
@@ -130,19 +147,19 @@ class World:
             raise ValueError(f"noen of the maps have an exit ({EXIT_TILE})")
         self.link_zones()
         # shows the start room (build above leaves last room active)
-        game.set_room(self.rooms[START_ROOM])
+        game.set_room(self.rooms[level["start_room"]])
 
     def get_zone(self, room_name, zone_id):
         room = self.rooms.get(room_name)
         if room is None:
-            raise ValueError(f"ZONE_LINKS mentions room {room_name}, which isn't in ROOMS")
+            raise ValueError(f"a link mentions room {room_name}, which isn't in the level's rooms")        
         zone = room.zones_by_id.get(zone_id)
         if zone is None:
-            raise ValueError(f"ZONE_LINKS mentions zone {zone_id} in {room_name}, but that map has no {zone_id}")
+            raise ValueError(f"a link mentions zone {zone_id} in {room_name}, but that map has no {zone_id}")
         return zone
 
     def link_zones(self):
-        for end_a, end_b in ZONE_LINKS:
+        for end_a, end_b in self.level["links"]:
             zone_a = self.get_zone(*end_a)
             zone_b = self.get_zone(*end_b)
             # each zone points at the other, so the link goes both ways
@@ -152,8 +169,8 @@ class World:
         for room in self.rooms.values():
             for zone in room.zones.values():
                 if zone.dest is None:
-                    raise ValueError(f"zone {zone.zone_id} in {room.name} isn't in ZONE_LINKS")
-
+                    raise ValueError(f"zone {zone.zone_id} in {room.name} isn't in the level's links")
+    
     # moves the player (or mob) thru a zone to the room it's linked to
     def send_through(self, sprite, zone):
         dest = zone.dest
@@ -197,10 +214,12 @@ class World:
             result.append((zone.dest.room.name, dest_row, dest_col))
         return result
 
-    # BFS across every room, start and goal are (room name, row, col) tiles
-    # returns the list of tiles from the start to goal, or None
-    # if the goal can't be reached
-    def find_path(self, start, goal, directions=None):
+    # breadth first search across every room. start and goal are
+    # (room name, row, col) tiles. returns the list of tiles from start to goal,
+    # or None if the goal can't be reached. blocked is an optional set of tiles
+    # that the path can't go through (the mobs use it to stay out of each
+    # other's way)
+    def find_path(self, start, goal, directions=None, blocked=None):
         if directions is None:
             # shuffle so BFS does't always prioritize one direction as opposed to another
             directions = [(-1,0), (1,0), (0,-1), (0,1)]
@@ -221,6 +240,8 @@ class World:
                 # reverses path so it goes from start to goal
                 return path[::-1]
             for neighbor in self.neighbors(current, directions):
+                if blocked and neighbor in blocked:
+                    continue
                 if neighbor not in parent:
                     parent[neighbor] = current
                     queue.append(neighbor)
