@@ -8,7 +8,7 @@ HEIGHT = 768
 HUD_HEIGHT = 84
 SCREEN_HEIGHT = HEIGHT + HUD_HEIGHT
 ROWS, COLS = 24, 32
-TITLE = "Best game ever!!!"
+TITLE = "ESCAPE"
 # establishes how many pixels are there for each tile
 TILESIZE = 32
 FPS = 30
@@ -43,9 +43,9 @@ SFX_VOLUME = 0.7
 # difficulty (picked in the settings menu).
 # how many lives the player starts with and how much faster/slower the mobs are
 DIFFICULTIES = {
-    "Easy": {"lives": 5, "mob_speed": 0.85},
-    "Normal": {"lives": 3, "mob_speed": 1.0},
-    "Hard": {"lives": 2, "mob_speed": 1.2},
+    "Easy": {"lives": 5, "mob_speed": 0.75},
+    "Normal": {"lives": 3, "mob_speed": 0.85},
+    "Hard": {"lives": 2, "mob_speed": 1.0},
 }
 DEFAULT_DIFFICULTY = "Normal"
 
@@ -58,7 +58,6 @@ PLAYER_HIT_RECT = pg.Rect(0,0, TILESIZE-10, TILESIZE-10)
 # if the player only clips the corner of a wall by this many pixels or less,
 # they get slid around it instead of stopping (this also helps with doorways)
 CORNER_FORGIVE = 10
-PLAYER_JUMP = 50
 # the most lives the player can have (the extra life power-up stops at this)
 MAX_LIVES = 6
 # how long (in milliseconds) the player can't be hurt after losing a life
@@ -69,7 +68,7 @@ KNOCKBACK_SPEED = 480
 KNOCKBACK_TIME = 180
 # the mob that hit the player is stunned for this long, to give the player a
 # chance to get away
-MOB_RECOIL_TIME = 900
+MOB_RECOIL_TIME = 1500
 
 # power-ups - they are picked up by walking over them; an extra life is used
 # right away, and the others wait in the power-up slot until space is pressed
@@ -77,7 +76,7 @@ MOB_RECOIL_TIME = 900
 POWERUP_TILES = {"h": "life", "f": "speed", "s": "stun"}
 # the speed power-up: how long it lasts (ms) and how much faster the player is
 SPEED_BOOST_TIME = 5000
-SPEED_BOOST_MULT = 1.6
+SPEED_BOOST_MULT = 1.7
 # the stun power-up: how long (ms) every mob in the room is frozen for
 STUN_TIME = 4000
 
@@ -90,9 +89,9 @@ MOB_HIT_RECT = pg.Rect(0,0, TILESIZE-5, TILESIZE-5)
 #   flanker = goes for the spot behind the player
 # (together they pinch the player instead of all following the same path)
 MOB_TYPES = {
-    "walker": {"speed": 150, "damage": 1, "role": "chaser"},
-    "sprinter": {"speed": 205, "damage": 1, "role": "ambusher"},
-    "brute": {"speed": 112, "damage": 2, "role": "flanker"},
+    "walker": {"speed": 145, "damage": 1, "role": "chaser"},
+    "sprinter": {"speed": 175, "damage": 1, "role": "ambusher"},
+    "brute": {"speed": 115, "damage": 3, "role": "flanker"},
 }
 # characters used in the map file for the mobs
 MOB_TILES = {"M": "walker", "Z": "sprinter", "H": "brute"}
@@ -103,7 +102,7 @@ PINCH_RANGE = 5
 PINCH_AHEAD = 4
 # the mobs get faster as the level timer runs out
 # every time a boost time passes, the mobs' speed goes up by this much
-MOB_BOOST_AMOUNT = 0.12
+MOB_BOOST_AMOUNT = 0.06
 
 # key/door settings
 # a key of a certain color opens the door of the same color
@@ -154,8 +153,8 @@ LEVELS = [
             (("den", "4"), ("cellar", "4")),
         ],
         "exit_properties": {"boards": "crowbar", "chain": "bolt cutters", "bolts": "wrench"},
-        "mob_speed": 1.0,
-        "boost_times": [90, 150, 210],
+        "mob_speed": 1.1,
+        "boost_times": [60, 110, 160],
     },
     {
         "name": "The Warehouse",
@@ -172,7 +171,7 @@ LEVELS = [
             (("dock", "4"), ("office", "4")),
         ],
         "exit_properties": {"boards": "crowbar", "padlock": "lockpick", "wires": "pliers"},
-        "mob_speed": 1.1,
+        "mob_speed": 1.0,
         "boost_times": [75, 135, 195],
     },
     {
@@ -192,6 +191,6 @@ LEVELS = [
         ],
         "exit_properties": {"chain": "bolt cutters", "bolts": "wrench", "padlock": "lockpick", "wires": "pliers"},
         "mob_speed": 1.15,
-        "boost_times": [60, 110, 160],
+        "boost_times": [90, 150, 210],
     },
 ]

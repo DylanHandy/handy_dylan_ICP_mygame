@@ -53,7 +53,7 @@ Sources:
 https://skilled.dev/course/breadth-first-search/python
 https://gameidea.org/short-posts/breadth-first-search-bfs/
 https://medium.com/@shantanuparab99/breadth-first-search-785dce0ad0a9
-Google Gemini Auto used for initial research, debugging, and key/tool/door/exit design
+Google Gemini Auto used for research, debugging, and spritesheet sprites design concepts
 """
 
 def format_time(seconds):
